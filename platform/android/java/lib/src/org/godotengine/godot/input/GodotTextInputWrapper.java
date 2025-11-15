@@ -32,6 +32,8 @@ package org.godotengine.godot.input;
 
 import org.godotengine.godot.*;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -46,6 +48,9 @@ public class GodotTextInputWrapper implements TextWatcher, OnEditorActionListene
 	// Constants
 	// ===========================================================
 	private static final String TAG = GodotTextInputWrapper.class.getSimpleName();
+	// Threshold to detect paste operations - if more characters are inserted at once,
+	// treat it as a bulk operation (paste) rather than individual key events
+	private static final int BULK_INSERT_THRESHOLD = 5;
 
 	// ===========================================================
 	// Fields
@@ -92,6 +97,13 @@ public class GodotTextInputWrapper implements TextWatcher, OnEditorActionListene
 
 	@Override
 	public void beforeTextChanged(final CharSequence pCharSequence, final int start, final int count, final int after) {
+		// Only send delete events if we're not doing a bulk insert
+		// (bulk insert handles selection deletion automatically)
+		if (after > BULK_INSERT_THRESHOLD) {
+			// Bulk operation detected, skip individual delete events
+			return;
+		}
+
 		for (int i = 0; i < count; ++i) {
 			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_DEL, 0, 0, true, false);
 			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_DEL, 0, 0, false, false);
@@ -105,6 +117,41 @@ public class GodotTextInputWrapper implements TextWatcher, OnEditorActionListene
 
 	@Override
 	public void onTextChanged(final CharSequence pCharSequence, final int start, final int before, final int count) {
+		// Detect bulk insert operations (like paste from clipboard)
+		// If many characters are inserted at once, use the bulk insert method
+		if (count > BULK_INSERT_THRESHOLD) {
+			// Extract the inserted text
+			String insertedText = pCharSequence.subSequence(start, start + count).toString();
+
+			// Get the clipboard manager
+			ClipboardManager clipboard = (ClipboardManager)mEdit.getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+
+			// Check current clipboard content
+	        ClipData currentClip = clipboard.getPrimaryClip();
+	        String currentText = "";
+	        if (currentClip != null && currentClip.getItemCount() > 0) {
+	            CharSequence clipText = currentClip.getItemAt(0).getText();
+	            if (clipText != null) {
+	                currentText = clipText.toString();
+	            }
+	        }
+
+	        // Only update clipboard if the inserted text is different
+	        if (!currentText.equals(insertedText)) {
+	            // Put the text in the clipboard
+	            ClipData clip = ClipData.newPlainText("Godot Paste", insertedText);
+	            clipboard.setPrimaryClip(clip);
+	        }
+
+			// Simulate Ctrl+V to trigger Godot's internal paste
+			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 0, 0, true, false);
+			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_V, 'v', 'v', true, false);
+			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_V, 'v', 'v', false, false);
+			mRenderView.getInputHandler().handleKeyEvent(KeyEvent.KEYCODE_CTRL_LEFT, 0, 0, false, false);
+			return;
+		}
+
+		// For small amounts of text (normal typing), use individual key events
 		final int[] newChars = new int[count];
 		for (int i = start; i < start + count; ++i) {
 			newChars[i - start] = pCharSequence.charAt(i);
