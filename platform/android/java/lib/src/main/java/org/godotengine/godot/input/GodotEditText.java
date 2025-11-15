@@ -78,6 +78,8 @@ public class GodotEditText extends EditText {
 	private String mOriginText;
 	private int mMaxInputLength = Integer.MAX_VALUE;
 	private VirtualKeyboardType mKeyboardType = VirtualKeyboardType.KEYBOARD_TYPE_DEFAULT;
+	private boolean mKeyboardVisible = false;
+	private int mCurrentInputType = InputType.TYPE_CLASS_TEXT;
 
 	private static class EditHandler extends Handler {
 		private final WeakReference<GodotEditText> mEdit;
@@ -129,16 +131,6 @@ public class GodotEditText extends EditText {
 				if (edit.requestFocus()) {
 					edit.removeTextChangedListener(edit.mInputWrapper);
 					setMaxInputLength(edit);
-					edit.setText("");
-					edit.append(text);
-					if (msg.arg2 != -1) {
-						int selectionStart = Math.min(msg.arg1, edit.length());
-						int selectionEnd = Math.min(msg.arg2, edit.length());
-						edit.setSelection(selectionStart, selectionEnd);
-						edit.mInputWrapper.setSelection(true);
-					} else {
-						edit.mInputWrapper.setSelection(false);
-					}
 
 					int inputType = InputType.TYPE_CLASS_TEXT;
 					String acceptCharacters = null;
@@ -169,6 +161,9 @@ public class GodotEditText extends EditText {
 							inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI;
 							break;
 					}
+
+					boolean inputTypeChanged = (edit.mCurrentInputType != inputType);
+					edit.mCurrentInputType = inputType;
 					edit.setInputType(inputType);
 
 					if (!TextUtils.isEmpty(acceptCharacters)) {
@@ -179,10 +174,28 @@ public class GodotEditText extends EditText {
 						}
 					}
 
+					edit.setText("");
+					edit.append(text);
+					if (msg.arg2 != -1) {
+						int selectionStart = Math.min(msg.arg1, edit.length());
+						int selectionEnd = Math.min(msg.arg2, edit.length());
+						edit.setSelection(selectionStart, selectionEnd);
+						edit.mInputWrapper.setSelection(true);
+					} else {
+						int cursorPos = Math.min(msg.arg1, edit.length());
+						edit.setSelection(cursorPos);
+						edit.mInputWrapper.setSelection(false);
+					}
+
 					edit.mInputWrapper.setOriginText(text);
 					edit.addTextChangedListener(edit.mInputWrapper);
+
 					final InputMethodManager imm = (InputMethodManager)mRenderView.getView().getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+					if (edit.mKeyboardVisible || inputTypeChanged) {
+						imm.restartInput(edit);
+					}
 					imm.showSoftInput(edit, 0);
+					edit.mKeyboardVisible = true;
 				}
 			} break;
 
@@ -193,6 +206,7 @@ public class GodotEditText extends EditText {
 				final InputMethodManager imm = (InputMethodManager)mRenderView.getView().getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
 				imm.hideSoftInputFromWindow(edit.getWindowToken(), 0);
 				edit.mRenderView.getView().requestFocus();
+				edit.mKeyboardVisible = false;
 			} break;
 		}
 	}
